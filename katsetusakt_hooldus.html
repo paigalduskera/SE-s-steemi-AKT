@@ -619,6 +619,9 @@
             font-size: 0.85rem;
         }
 
+        .annual-hint { text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--text-muted); font-size: 0.72rem; }
+        .annual-grid { display: grid; grid-template-columns: 1fr 64px; gap: 0.35rem 0.6rem; align-items: center; margin-top: 0.5rem; font-size: 0.85rem; }
+        .annual-input { width: 64px; text-align: center; padding: 0.45rem; border-radius: 6px; border: 1px solid var(--border); background: var(--primary); color: var(--text); font-size: 0.95rem; }
         .notes-section {
             padding: 1rem;
             background: var(--secondary);
@@ -724,6 +727,15 @@
 
     <div class="sejk-container" id="sejkContainer">
         <!-- SEJK items will be added here -->
+    </div>
+
+    <div class="notes-section">
+        <label class="info-label">Aastahooldus <span class="annual-hint">täida, kui see tehti (k / p), muidu jäta tühjaks</span></label>
+        <div class="annual-grid" id="annualGrid"></div>
+        <div class="obj-actions">
+            <button class="plan-btn small" onclick="annualSetAll('k')">✓ Kõik korras</button>
+            <button class="plan-btn small" onclick="annualSetAll('')">Tühjenda</button>
+        </div>
     </div>
 
     <div class="notes-section">
@@ -1210,6 +1222,7 @@
                 workType: selectedWorkType,
                 systemStatus: selectedStatus,
                 notes: document.getElementById('notes').value,
+                annual: annualGet(),
                 signatureImage: getSignatureData(),
                 sejks: sejks,
                 timestamp: new Date().toISOString()
@@ -1347,6 +1360,23 @@
             });
 
             let finalY = doc.lastAutoTable.finalY + 10;
+
+            // Aastahoolduse kontroll (ainult kui see tehti)
+            if (annualDone(data.annual)) {
+                doc.setFontSize(9);
+                doc.setTextColor(0, 0, 0);
+                doc.text('Aastahoolduse kontroll:', 10, finalY - 3);
+                doc.autoTable({
+                    startY: finalY - 1,
+                    head: [ANNUAL_ITEMS.map(it => it.long)],
+                    body: [ANNUAL_ITEMS.map(it => (data.annual[it.k] || '–').toUpperCase())],
+                    theme: 'grid',
+                    styles: { fontSize: 7, cellPadding: 1, halign: 'center' },
+                    headStyles: { fillColor: keraplastGray, textColor: [255, 255, 255] },
+                    margin: { left: 10, right: 10 }
+                });
+                finalY = doc.lastAutoTable.finalY + 8;
+            }
 
             if (data.notes) {
                 doc.setFontSize(9);
@@ -1671,10 +1701,26 @@
 
             let y = drawTable(pages[0], 52);
 
-            // Märkused + kinnitus + allkiri (alati pealehel)
-            y += 5;
-            doc.setFontSize(9);
+            // Aastahooldus (enne märkusi): igal blanketil, täidetakse siis, kui aastahooldus tehti (K / P lahtrisse)
+            y += 6;
             doc.setTextColor(0, 0, 0);
+            doc.setFontSize(8);
+            doc.setFont('helvetica', 'bold');
+            doc.text('Aastahooldus:', 10, y);
+            doc.setFont('helvetica', 'normal');
+            let ax = 31;
+            doc.setFontSize(7);
+            ANNUAL_ITEMS.forEach(it => {
+                doc.setDrawColor(0, 0, 0);
+                doc.setLineWidth(0.3);
+                doc.rect(ax, y - 3.3, 4.5, 4.5);
+                doc.text(it.short, ax + 5.6, y);
+                ax += 5.6 + doc.getTextWidth(it.short) + 4.2;
+            });
+
+            // Märkused + kinnitus + allkiri (alati pealehel)
+            y += 7;
+            doc.setFontSize(9);
             doc.text('Märkused:', 10, y);
             doc.setDrawColor(...line);
             doc.setLineWidth(0.2);
@@ -1683,7 +1729,7 @@
             y += 13;
             doc.setFontSize(8);
             doc.text('Tööd on teostatud kokkulepitud mahus ja tingimustel ning Tellijal puuduvad pretensioonid teostatud tööde kohta.', 10, y);
-            y += 8;
+            y += 7;
             field('Allkiri:', '', 10, y, 110);
             field('Lisalehti:', blankLayout ? '' : String(extra), 190, y, 30);
 
@@ -1817,6 +1863,7 @@
                 });
             });
             if (!(o.sejks || []).length) addSejk();
+            annualSet(o.withTests ? o.annual : null);
         }
 
         // "— Uus objekt —": tühi vorm uue objekti jaoks
@@ -1861,7 +1908,7 @@
                     } catch (e) {}
                     setTimeout(() => showToast('⚠ Vana akt: testide tulemused ja aku pole salvestatud, täida need uuesti'), 2100);
                 }
-                fillFormFromObject({ object: a.object, address: a.address, client: a.client, sejks: a.sejks, withTests: true });
+                fillFormFromObject({ object: a.object, address: a.address, client: a.client, sejks: a.sejks, withTests: true, annual: a.annual });
                 document.getElementById('workNumber').value = a.workNumber || '';
                 document.getElementById('workDate').value = a.workDate || '';
                 document.getElementById('notes').value = a.notes || '';
@@ -1884,6 +1931,7 @@
             sejkCounter = 0;
             clearSignature();
             addSejk();
+            annualSet(null);
         }
 
         function printEmpty() {
@@ -1915,6 +1963,8 @@
                     address: data.address, client: data.client, compiler: data.compiler,
                     workType: data.workType, systemStatus: data.systemStatus, notes: data.notes,
                     pdfFilename: pdfFilename,
+                    annual: data.annual || {},
+                    annualDone: annualDone(data.annual),
                     replace: editingAct ? { work: editingAct.workNumber || '', date: editingAct.workDate || '' } : undefined,
                     pdfBase64: data.pdfBase64 || '',
                     changes: data.changes || [],
@@ -2004,7 +2054,7 @@
                 drawBlank(doc, {
                     workNumber: '', object: o.object, address: o.address, client: o.client, compiler,
                     sejks: (o.sejks || []).map((s, j) => ({ num: j + 1, nr: s.nr, name: s.name, photos: [], grupps: s.grupps || [] }))
-                }, { newPage: i > 0, date: today });
+                }, { newPage: i > 0, date: '' }); // kuupäev jääb tühjaks: kirjutatakse objektil, töö võib edasi lükkuda
             });
             doc.save(`Paeva_aktid_${today}.pdf`);
             showToast(`✓ ${chosen.length} akti prinditud`);
@@ -3036,7 +3086,7 @@
         function actDataForEmbed(d) {
             return {
                 v: 1, workNumber: d.workNumber, workDate: d.workDate, object: d.object, address: d.address, client: d.client,
-                compiler: d.compiler, workType: d.workType, systemStatus: d.systemStatus, notes: d.notes,
+                compiler: d.compiler, workType: d.workType, systemStatus: d.systemStatus, notes: d.notes, annual: d.annual || {},
                 sejks: (d.sejks || []).map(s => ({ nr: s.nr, name: s.name, photoCount: (s.photos || []).length, grupps: s.grupps }))
             };
         }
@@ -3315,7 +3365,7 @@
             const a = Object.assign({}, actImports[i].act, { address: importedAddress(i) });
             setEditing(null);
             document.getElementById('objSelect').value = objects.some(o => o.key === objKey(a.address)) ? objKey(a.address) : '';
-            fillFormFromObject({ object: a.object, address: a.address, client: a.client, sejks: a.sejks, withTests: true });
+            fillFormFromObject({ object: a.object, address: a.address, client: a.client, sejks: a.sejks, withTests: true, annual: a.annual });
             document.getElementById('workNumber').value = a.workNumber || '';
             document.getElementById('workDate').value = a.workDate || '';
             document.getElementById('notes').value = a.notes || '';
@@ -3325,6 +3375,37 @@
             closeModal('actImportModal');
             showToast('✓ Akt avatud vormis – kontrolli ja vajuta Genereeri AKT');
         }
+
+        // ===== Aastahooldus =====
+        // Punktid vana akti järgi; muuta saab siin (kehtib vormis, PDF-is ja blanketil)
+        const ANNUAL_ITEMS = [
+            { k: 'tihendid', short: 'Tihendid', long: 'SEL/SEA tihendid' },
+            { k: 'hinged', short: 'Hinged', long: 'SEL/SEA hinged' },
+            { k: 'konstr', short: 'Konstruktsioon, liikuvus', long: 'SEL/SEA konstruktsioon ja liikuvus' },
+            { k: 'tervik', short: 'Terviklik toimimine', long: 'SE süsteemi terviklik toimimine' },
+            { k: 'ajKinn', short: 'Ajamite kinnitused', long: 'Ajamite kinnitused' },
+            { k: 'ajNiisk', short: 'Ajamite niiskuskaitse', long: 'Ajamite niiskuskaitse' },
+            { k: 'ajUhend', short: 'Ajamite ühendused', long: 'Ajamite ühendused' },
+            { k: 'kaablid', short: 'Kaablite ühendused', long: 'Kaablite ühendused' }
+        ];
+
+        function renderAnnualGrid() {
+            document.getElementById('annualGrid').innerHTML = ANNUAL_ITEMS.map(it =>
+                `<span>${escapeHtml(it.long)}</span><input type="text" class="annual-input" data-k="${it.k}" maxlength="3" placeholder="–">`).join('');
+        }
+        function annualGet() {
+            const out = {};
+            document.querySelectorAll('.annual-input').forEach(i => { if (i.value.trim()) out[i.dataset.k] = i.value.trim().toLowerCase(); });
+            return out;
+        }
+        function annualSet(values) {
+            document.querySelectorAll('.annual-input').forEach(i => { i.value = (values && values[i.dataset.k]) || ''; });
+        }
+        function annualSetAll(v) {
+            document.querySelectorAll('.annual-input').forEach(i => { i.value = v; });
+        }
+        function annualDone(a) { return !!a && Object.keys(a).some(k => String(a[k] || '').trim()); }
+        renderAnnualGrid();
 
         // Add first SEJK on load
         addSejk();
